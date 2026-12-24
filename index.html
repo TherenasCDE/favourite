@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Закладка</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="description" content="Читалка книг PDF, Word и TXT. Работает без интернета.">
+<meta name="theme-color" content="#F6F7F4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Закладка">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no,date=no,address=no,email=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5s1.2-6.1 3.8-8.5z"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 6L4 11l5 5M4 11h10a5 5 0 010 10h-2"/></symbol>
+</svg>
+
+<main id="library">
+  <header class="lib-head">
+    <h1>Мои книги</h1>
+    <div class="lib-tools">
+      <button class="ib" id="langBtn" aria-label="Язык"><svg class="i"><use href="#i-globe"/></svg></button>
+      <button class="ib" id="sortBtn" aria-label="Сортировка"><svg class="i"><use href="#i-sort"/></svg></button>
+    </div>
+  </header>
+  <div id="installHint" class="hint" hidden>
+    <p><b>Поставьте приложение на экран «Домой».</b> В Safari нажмите «Поделиться», затем «На экран “Домой”». Книги добавляйте уже оттуда: у Safari и приложения память раздельная.</p>
+    <button class="ib" id="hintClose" aria-label="Скрыть подсказку"><svg class="i"><use href="#i-close"/></svg></button>
+  </div>
+  <section id="hero"></section>
+  <label class="field lib-search" id="libSearch" hidden><svg class="i"><use href="#i-search"/></svg><input type="search" placeholder="Название или автор" enterkeyhint="search" autocomplete="off"></label>
+  <section id="grid" class="grid" aria-label="Книги"></section>
+  <section id="empty" class="empty" hidden>
+    <div class="empty-book" aria-hidden="true"><i></i></div>
+    <h2>Здесь появятся ваши книги</h2>
+    <p>Нажмите «Добавить книгу» и выберите файлы в «Файлах» или iCloud Drive. Можно сразу несколько.</p>
+    <p class="muted">PDF, Word (DOCX, DOC), RTF, TXT</p>
+  </section>
+  <div class="add-bar">
+    <label class="btn primary" id="addBtn"><svg class="i"><use href="#i-plus"/></svg><span>Добавить книгу</span>
+      <input type="file" id="file" multiple accept=".pdf,.docx,.doc,.rtf,.txt,.md,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/rtf,text/rtf,text/plain,text/markdown">
+    </label>
+  </div>
+</main>
+
+<section id="reader" hidden aria-label="Чтение">
+  <div class="r-head" id="rHead"></div>
+  <div class="stage" id="stage"><div class="strip" id="strip"></div></div>
+  <div class="pdf" id="pdf" hidden></div>
+  <div class="r-foot"><span id="fLeft"></span><span id="fRight"></span></div>
+  <i class="page-mark" id="pageMark" aria-hidden="true"></i>
+
+  <div class="bar top">
+    <button class="ib" id="rBack" aria-label="К списку книг"><svg class="i"><use href="#i-back"/></svg></button>
+    <div class="bar-title" id="rTitle"></div>
+    <button class="ib" id="rSearch" aria-label="Поиск по книге"><svg class="i"><use href="#i-search"/></svg></button>
+    <button class="ib" id="rMark" aria-label="Закладка" aria-pressed="false"><svg class="i"><use href="#i-mark"/></svg></button>
+  </div>
+  <div class="bar bottom">
+    <div class="scrub-label" id="scrubLabel"></div>
+    <input type="range" id="scrub" min="0" max="1000" step="1" aria-label="Место в книге">
+    <div class="bar-row">
+      <button class="tb" id="rToc"><svg class="i"><use href="#i-list"/></svg>Оглавление</button>
+      <button class="tb" id="rView" hidden></button>
+      <button class="tb" id="rSet"><b class="aa">Аа</b>Вид</button>
+    </div>
+  </div>
+  <button class="pill" id="rReturn" hidden></button>
+  <div id="dim" aria-hidden="true"></div>
+</section>
+
+<dialog class="sheet" id="setSheet">
+  <div class="sheet-head"><h2 tabindex="-1" autofocus>Вид</h2><button class="ib" data-close aria-label="Закрыть"><svg class="i"><use href="#i-close"/></svg></button></div>
+  <div class="sheet-body">
+    <div class="themes" id="themes" role="radiogroup" aria-label="Тема"></div>
+    <div class="text-only">
+      <div class="size-row">
+        <button class="step" id="sizeDown" aria-label="Уменьшить шрифт"><span style="font-size:17px">А</span></button>
+        <output id="sizeOut"></output>
+        <button class="step" id="sizeUp" aria-label="Увеличить шрифт"><span style="font-size:27px">А</span></button>
+      </div>
+      <div class="fonts" id="fonts" role="radiogroup" aria-label="Шрифт"></div>
+      <div class="row"><span>Листание</span><div class="seg" data-key="flow"><button data-v="pages">Страницы</button><button data-v="scroll">Прокрутка</button></div></div>
+      <div class="row"><span>Интервал</span><div class="seg" data-key="leading"><button data-v="1.35">Плотно</button><button data-v="1.5">Средне</button><button data-v="1.75">Широко</button></div></div>
+      <div class="row"><span>Поля</span><div class="seg" data-key="margin"><button data-v="16">Узкие</button><button data-v="26">Средние</button><button data-v="40">Широкие</button></div></div>
+      <label class="row"><span>Ровный правый край</span><input type="checkbox" class="sw" data-key="justify"></label>
+      <label class="row"><span>Анимация листания</span><input type="checkbox" class="sw" data-key="animate"></label>
+    </div>
+    <label class="row orig-only"><span>Тёмные страницы в тёмной теме</span><input type="checkbox" class="sw" data-key="invert"></label>
+    <label class="row"><span>Приглушить экран</span><input type="range" id="dimRange" min="0" max="70" step="1"></label>
+  </div>
+</dialog>
+
+<dialog class="sheet tall" id="tocSheet">
+  <div class="sheet-head"><div class="seg" id="tocTabs"><button data-v="toc" autofocus>Оглавление</button><button data-v="marks">Закладки</button></div><button class="ib" data-close aria-label="Закрыть"><svg class="i"><use href="#i-close"/></svg></button></div>
+  <div class="sheet-body list" id="tocList"></div>
+</dialog>
+
+<dialog class="sheet tall" id="findSheet">
+  <div class="sheet-head"><label class="field"><svg class="i"><use href="#i-search"/></svg><input type="search" id="findInput" placeholder="Найти в книге" enterkeyhint="search" autocomplete="off" autocapitalize="off" autofocus></label><button class="ib" data-close aria-label="Закрыть"><svg class="i"><use href="#i-close"/></svg></button></div>
+  <div class="sheet-body list" id="findList"></div>
+</dialog>
+
+<dialog class="sheet" id="noteSheet">
+  <div class="sheet-head"><h2 tabindex="-1" autofocus>Примечание</h2><button class="ib" data-close aria-label="Закрыть"><svg class="i"><use href="#i-close"/></svg></button></div>
+  <div class="sheet-body note" id="noteBody"></div>
+</dialog>
+
+<dialog class="sheet" id="bookSheet">
+  <div class="sheet-head"><h2 tabindex="-1" autofocus>О книге</h2><button class="ib" data-close aria-label="Закрыть"><svg class="i"><use href="#i-close"/></svg></button></div>
+  <form class="sheet-body" id="bookForm">
+    <label class="lab">Название<input name="title" autocomplete="off"></label>
+    <label class="lab">Автор<input name="author" autocomplete="off"></label>
+    <p class="muted" id="bookInfo"></p>
+    <button class="btn primary" type="submit">Сохранить</button>
+    <button class="btn" type="button" id="bookReset">Читать с начала</button>
+    <button class="btn danger" type="button" id="bookDelete">Удалить книгу</button>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="sortSheet">
+  <div class="sheet-head"><h2 tabindex="-1" autofocus>Порядок книг</h2><button class="ib" data-close aria-label="Закрыть"><svg class="i"><use href="#i-close"/></svg></button></div>
+  <div class="sheet-body list" id="sortList"></div>
+</dialog>
+
+<dialog class="sheet" id="langSheet">
+  <div class="sheet-head"><h2 tabindex="-1" autofocus>Язык</h2><button class="ib" data-close aria-label="Закрыть"><svg class="i"><use href="#i-close"/></svg></button></div>
+  <div class="sheet-body list"></div>
+</dialog>
+
+<div id="busy" hidden role="status"><div class="busy-card"><b id="busyTitle"></b><span id="busySub"></span><progress id="busyBar" max="1" value="0"></progress></div></div>
+<div id="toast" role="status"></div>
+</body>
+</html>
