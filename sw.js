@@ -1,9 +1,9 @@
 // Приложение целиком хранится на устройстве и открывается без интернета.
 // При изменении любых файлов увеличьте номер версии.
-const VERSION = 'zakladka-2';
+const VERSION = 'zakladka-4';
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'js/app.js', 'js/util.js', 'js/i18n.js', 'js/db.js', 'js/theme.js', 'js/reader.js', 'js/pdfview.js', 'js/importer.js', 'js/structure.js',
+  'js/app.js', 'js/util.js', 'js/i18n.js', 'js/db.js', 'js/theme.js', 'js/reader.js', 'js/quotes.js', 'js/speech.js', 'js/pace.js', 'js/recap.js', 'js/pdfview.js', 'js/importer.js', 'js/structure.js',
   'js/zip.js', 'js/parse-text.js', 'js/parse-docx.js', 'js/parse-doc.js', 'js/parse-pdf.js',
   'vendor/pdfjs/pdf.min.js', 'vendor/pdfjs/pdf.worker.min.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',

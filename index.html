@@ -29,6 +29,15 @@
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-sort" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></symbol>
   <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5s1.2-6.1 3.8-8.5z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" stroke-width="3.2"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 6l-8 6 8 6zM6.5 6v12"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 6l8 6-8 6zM17.5 6v12"/></symbol>
+  <symbol id="i-say" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500zM15.500 9a4.200 4.200 0 010 6M18 6.500a7.800 7.800 0 010 11"/></symbol>
+  <symbol id="i-pace" viewBox="0 0 24 24"><path d="M12 4v13M7 12.500l5 5 5-5M6 21h12"/></symbol>
+  <symbol id="i-page" viewBox="0 0 24 24"><path d="M6 3.500h8l4 4v13H6zM14 3.500v4h4"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4.500 19.500l1-4L16 5l3 3L8.500 18.500z"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 6L4 11l5 5M4 11h10a5 5 0 010 10h-2"/></symbol>
 </svg>
 
@@ -63,6 +72,7 @@
 <section id="reader" hidden aria-label="Чтение">
   <div class="r-head" id="rHead"></div>
   <div class="stage" id="stage"><div class="strip" id="strip"></div></div>
+  <div class="ruler" id="ruler" aria-hidden="true" hidden><i></i></div>
   <div class="pdf" id="pdf" hidden></div>
   <div class="r-foot"><span id="fLeft"></span><span id="fRight"></span></div>
   <i class="page-mark" id="pageMark" aria-hidden="true"></i>
@@ -77,12 +87,39 @@
     <div class="scrub-label" id="scrubLabel"></div>
     <input type="range" id="scrub" min="0" max="1000" step="1" aria-label="Место в книге">
     <div class="bar-row">
-      <button class="tb" id="rToc"><svg class="i"><use href="#i-list"/></svg>Оглавление</button>
-      <button class="tb" id="rView" hidden></button>
-      <button class="tb" id="rSet"><b class="aa">Аа</b>Вид</button>
+      <button class="tb" id="rToc"><svg class="i"><use href="#i-list"/></svg><span>Оглавление</span></button>
+      <button class="tb" id="rView" hidden><svg class="i"><use href="#i-page"/></svg><span></span></button>
+      <button class="tb" id="rSay"><svg class="i"><use href="#i-say"/></svg><span>Слушать</span></button>
+      <button class="tb" id="rPace"><svg class="i"><use href="#i-pace"/></svg><span>Автолистание</span></button>
+      <button class="tb" id="rSet"><b class="aa">Аа</b><span>Вид</span></button>
     </div>
   </div>
   <button class="pill" id="rReturn" hidden></button>
+
+  <div class="dock" id="sayBar" role="toolbar" aria-label="Чтение вслух" hidden>
+    <button class="ib" id="sayPrev" aria-label="Предыдущее предложение"><svg class="i"><use href="#i-prev"/></svg></button>
+    <button class="ib main" id="sayPlay" aria-label="Пауза"><svg class="i"><use href="#i-pause"/></svg></button>
+    <button class="ib" id="sayNext" aria-label="Следующее предложение"><svg class="i"><use href="#i-next"/></svg></button>
+    <button class="chip" id="sayRate" aria-label="Скорость голоса"></button>
+    <select class="pick" id="sayVoice" aria-label="Голос"></select>
+    <button class="ib" id="sayClose" aria-label="Закончить чтение вслух"><svg class="i"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="dock" id="paceBar" role="toolbar" aria-label="Автолистание" hidden>
+    <i class="pace-line" id="paceLine" aria-hidden="true"></i>
+    <button class="ib main" id="pacePlay" aria-label="Пауза"><svg class="i"><use href="#i-pause"/></svg></button>
+    <button class="ib" id="paceSlow" aria-label="Медленнее"><svg class="i"><use href="#i-minus"/></svg></button>
+    <output id="paceOut"></output>
+    <button class="ib" id="paceFast" aria-label="Быстрее"><svg class="i"><use href="#i-plus"/></svg></button>
+    <button class="ib" id="paceClose" aria-label="Закончить автолистание"><svg class="i"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="dock sel" id="selBar" role="toolbar" aria-label="Выделенный текст" hidden>
+    <button class="ink" data-c="1" aria-label="Жёлтый"></button>
+    <button class="ink" data-c="2" aria-label="Зелёный"></button>
+    <button class="ink" data-c="3" aria-label="Голубой"></button>
+    <button class="ink" data-c="4" aria-label="Розовый"></button>
+    <button class="tx" id="selNote"><svg class="i"><use href="#i-pen"/></svg><span>Заметка</span></button>
+    <button class="tx" id="selSay"><svg class="i"><use href="#i-say"/></svg><span>Слушать</span></button>
+  </div>
   <div id="dim" aria-hidden="true"></div>
 </section>
 
@@ -102,14 +139,18 @@
       <div class="row"><span>Поля</span><div class="seg" data-key="margin"><button data-v="16">Узкие</button><button data-v="26">Средние</button><button data-v="40">Широкие</button></div></div>
       <label class="row"><span>Ровный правый край</span><input type="checkbox" class="sw" data-key="justify"></label>
       <label class="row"><span>Анимация листания</span><input type="checkbox" class="sw" data-key="animate"></label>
+      <div class="row"><span>Линейка, строк</span><div class="seg" data-key="ruler"><button data-v="0">Нет</button><button data-v="1">1</button><button data-v="3">3</button><button data-v="5">5</button></div></div>
+      <label class="row"><span>Напоминать, где остановились</span><input type="checkbox" class="sw" data-key="recap"></label>
     </div>
     <label class="row orig-only"><span>Тёмные страницы в тёмной теме</span><input type="checkbox" class="sw" data-key="invert"></label>
+    <label class="row"><span>Внизу слева</span><select class="pick" data-key="footL"><option value="chapter">Страницы до конца главы</option><option value="time">Время до конца главы</option><option value="book">Время до конца книги</option><option value="percent">Проценты</option><option value="clock">Часы</option><option value="none">Ничего</option></select></label>
+    <label class="row"><span>Внизу справа</span><select class="pick" data-key="footR"><option value="chapter">Страницы до конца главы</option><option value="time">Время до конца главы</option><option value="book">Время до конца книги</option><option value="percent">Проценты</option><option value="clock">Часы</option><option value="none">Ничего</option></select></label>
     <label class="row"><span>Приглушить экран</span><input type="range" id="dimRange" min="0" max="70" step="1"></label>
   </div>
 </dialog>
 
 <dialog class="sheet tall" id="tocSheet">
-  <div class="sheet-head"><div class="seg" id="tocTabs"><button data-v="toc" autofocus>Оглавление</button><button data-v="marks">Закладки</button></div><button class="ib" data-close aria-label="Закрыть"><svg class="i"><use href="#i-close"/></svg></button></div>
+  <div class="sheet-head"><div class="seg" id="tocTabs"><button data-v="toc" autofocus>Оглавление</button><button data-v="marks">Закладки</button><button data-v="quotes">Цитаты</button></div><button class="ib" data-close aria-label="Закрыть"><svg class="i"><use href="#i-close"/></svg></button></div>
   <div class="sheet-body list" id="tocList"></div>
 </dialog>
 
@@ -121,6 +162,26 @@
 <dialog class="sheet" id="noteSheet">
   <div class="sheet-head"><h2 tabindex="-1" autofocus>Примечание</h2><button class="ib" data-close aria-label="Закрыть"><svg class="i"><use href="#i-close"/></svg></button></div>
   <div class="sheet-body note" id="noteBody"></div>
+</dialog>
+
+<dialog class="sheet" id="quoteSheet">
+  <div class="sheet-head"><h2 tabindex="-1" autofocus>Цитата</h2><button class="ib" data-close aria-label="Закрыть"><svg class="i"><use href="#i-close"/></svg></button></div>
+  <div class="sheet-body">
+    <blockquote id="quoteText"></blockquote>
+    <div class="inks" id="quoteColors" role="radiogroup" aria-label="Цвет"><button class="ink" role="radio" data-c="1" aria-label="Жёлтый"></button><button class="ink" role="radio" data-c="2" aria-label="Зелёный"></button><button class="ink" role="radio" data-c="3" aria-label="Голубой"></button><button class="ink" role="radio" data-c="4" aria-label="Розовый"></button></div>
+    <label class="lab">Заметка<textarea id="quoteNote" rows="3" placeholder="Что вы об этом думаете"></textarea></label>
+    <div class="btn-row"><button class="btn" id="quoteCopy">Копировать</button><button class="btn" id="quoteShare">Поделиться</button></div>
+    <button class="btn danger wide-btn" id="quoteDelete">Удалить цитату</button>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="recapSheet">
+  <div class="sheet-head"><h2 tabindex="-1" autofocus>На чём вы остановились</h2><button class="ib" data-close aria-label="Закрыть"><svg class="i"><use href="#i-close"/></svg></button></div>
+  <div class="sheet-body" id="recapBody">
+    <p class="muted" id="recapWhen"></p>
+    <div class="note" id="recapText"></div>
+  </div>
+  <div class="sheet-foot"><button class="btn primary wide-btn" data-close>Продолжить чтение</button></div>
 </dialog>
 
 <dialog class="sheet" id="bookSheet">
