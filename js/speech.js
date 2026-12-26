@@ -1,11 +1,13 @@
 // Чтение вслух голосом телефона: по предложениям, с подсветкой и автоматическим листанием.
 import { $, el, toast } from './util.js';
-import { tr } from './i18n.js';
+import { tr, lang } from './i18n.js';
 import { settings, saveSettings } from './db.js';
+import { LOCALE, BOOK_LANGS, speaks, continues } from './lang.js';
 
 const synth = window.speechSynthesis;
 const RATES = [0.8, 1, 1.2, 1.4, 1.7, 2];
-const LOCALE = { ru: 'ru-RU', uk: 'uk-UA', en: 'en-US' };
+// Шуточные голоса Apple: в английском списке их больше, чем обычных
+const NOVELTY = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Deranged|Good News|Hysterical|Jester|Junior|Organ|Pipe Organ|Princess|Ralph|Superstar|Trinoids|Whisper|Wobble|Zarvox)\b/;
 let api, S = null, token = 0, speakTimer, deadline;
 
 export const active = () => !!S;
@@ -31,13 +33,18 @@ export function spoken(html) {
 }
 
 /** Предложения блока: { o, e } — границы в тексте блока, t — что произнести, map — сдвиги. */
-export function sentences(html, lang) {
+export function sentences(html, bookLang) {
   const { s, map } = spoken(html);
   const parts = typeof Intl.Segmenter === 'function'
-    ? [...new Intl.Segmenter(lang, { granularity: 'sentence' }).segment(s)].map(x => [x.index, x.segment])
+    ? [...new Intl.Segmenter(bookLang, { granularity: 'sentence' }).segment(s)].map(x => [x.index, x.segment])
     : [...s.matchAll(/[^.!?…]+[.!?…»"”)]*\s*|[.!?…]+/g)].map(m => [m.index, m[0]]);
-  const out = [];
-  for (const [i, raw] of parts) {
+  const out = [], whole = [];
+  for (const [i, raw] of parts) { // «Mr. Smith», «z. B.», «3. Mai» — точка внутри предложения
+    const p = whole.at(-1);
+    const quote = bookLang === 'fr' && /^\s*»/.test(raw); // «Vous cherchez quelqu'un ? » demanda-t-il
+    if (p && p[1].length < 400 && (quote || continues(p[1], bookLang))) p[1] += raw; else whole.push([i, raw]);
+  }
+  for (const [i, raw] of whole) {
     if (!/[\p{L}\p{N}]/u.test(raw)) continue;
     const lead = raw.length - raw.trimStart().length, t = raw.trim();
     out.push({ o: map[i + lead], e: map[i + lead + t.length - 1] + 1, t, map: map.slice(i + lead, i + lead + t.length) });
@@ -47,21 +54,27 @@ export function sentences(html, lang) {
 
 const segs = b => (S.cache[b] ||= sentences(api.R.c.blocks[b].h, api.R.c.lang));
 const voices = () => {
-  const l = api.R.c.lang;
-  return synth.getVoices().filter(v => v.lang.toLowerCase().replace('_', '-').startsWith(l)).sort((a, b) => b.localService - a.localService || a.name.localeCompare(b.name));
+  const rank = v => (/premium/i.test(v.voiceURI + v.name) ? 0 : /enhanced|улучш/i.test(v.voiceURI + v.name) ? 1 : /eloquence/i.test(v.voiceURI) ? 3 : 2);
+  return synth.getVoices().filter(v => speaks(v.lang, api.R.c.lang) && !NOVELTY.test(v.name))
+    .sort((a, b) => rank(a) - rank(b) || b.localService - a.localService || a.name.localeCompare(b.name));
 };
+/** «Daniel · Великобритания»: страна нужна, когда у языка несколько произношений. */
+function voiceName(v, many) {
+  const region = many && v.lang.split(/[-_]/)[1];
+  try { return region ? `${v.name} · ${new Intl.DisplayNames([lang()], { type: 'region' }).of(region.toUpperCase())}` : v.name; } catch { return v.name; }
+}
 
 function fillVoices() {
   if (!S) return;
   const box = $('#sayVoice'), list = voices(), saved = settings.voices?.[api.R.c.lang];
-  box.replaceChildren(new Option(tr('Голос по умолчанию'), ''), ...list.map(v => new Option(v.name, v.voiceURI)));
+  box.replaceChildren(new Option(tr('Голос по умолчанию'), ''), ...list.map(v => new Option(voiceName(v, new Set(list.map(x => x.lang)).size > 1), v.voiceURI)));
   box.value = list.some(v => v.voiceURI === saved) ? saved : '';
 }
 
 /** Начать с позиции; exact — с предложения под ней, иначе с первого, которое начинается на странице. */
 export function start(pos, exact) {
   if (!synth || typeof SpeechSynthesisUtterance === 'undefined') { toast(tr('Этот браузер не умеет читать вслух')); return; }
-  if (synth.getVoices().length && !voices().length) { toast(tr('На телефоне нет голоса для языка этой книги. Добавьте его в настройках универсального доступа.'), 7000); return; }
+  if (synth.getVoices().length && !voices().length) { toast(tr('На телефоне нет голоса для этого языка: {l}. Добавьте его в настройках универсального доступа. Если язык определён неверно, поменяйте его в карточке книги.', { l: BOOK_LANGS[api.R.c.lang] }), 9000); return; }
   const fresh = !S;
   S = { b: pos.b, i: 0, playing: true, cache: S?.cache || {} };
   const list = segs(pos.b), i = list.findIndex(x => exact ? x.e > pos.o : x.o >= pos.o);

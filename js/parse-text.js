@@ -1,12 +1,23 @@
 import { esc } from './util.js';
+import { joinLines } from './lang.js';
 
-/** Определяем кодировку: старые русские книги часто в windows-1251, KOI8-R или DOS (866). */
+/** Определяем кодировку: старые русские книги часто в windows-1251, KOI8-R или DOS (866), европейские — в 1252 и 1250. */
 export function decodeText(buf) {
   const u = new Uint8Array(buf);
   if (u[0] === 0xff && u[1] === 0xfe) return new TextDecoder('utf-16le').decode(u);
   if (u[0] === 0xfe && u[1] === 0xff) return new TextDecoder('utf-16be').decode(u);
   try { return new TextDecoder('utf-8', { fatal: true }).decode(u); } catch { /* не UTF-8 */ }
-  let best = null;
+  let best = null, high = 0, latin = 0;
+  for (const c of u.subarray(0, 60000)) { if (c >= 0x80) high++; else if ((c | 32) >= 97 && (c | 32) <= 122) latin++; }
+  if (high < latin * 0.35) { // латиница с редкими буквами вроде ü, é, ł, ø
+    for (const enc of ['windows-1252', 'windows-1250', 'iso-8859-2']) {
+      const odd = new TextDecoder(enc).decode(u.subarray(0, 200000)).match(/[^\x00-\x7f]/g) || [];
+      const fits = enc === 'windows-1252' ? /[äöüßàâæçéèêëîïôùûÿœøåóòáíúñ§°«»„“”‚‘’–—…·•\xa0©®€£½]/i : /[ąćęłńóśźżäöüßé§°«»„“”‚‘’–—…·•\xa0©®€]/i;
+      const score = odd.reduce((n, c) => n + (fits.test(c) ? 1 : -3), 0);
+      if (!best || score > best.score) best = { enc, score };
+    }
+    return new TextDecoder(best.enc).decode(u);
+  }
   for (const enc of ['windows-1251', 'koi8-r', 'ibm866']) {
     const sample = new TextDecoder(enc).decode(u.subarray(0, 60000));
     const score = (sample.match(/[оеаинтсрвл]/g) || []).length - (sample.match(/[^\s\wа-яёіїєґ.,!?:;«»"'()–—…№\-]/gi) || []).length;
@@ -38,7 +49,7 @@ export function parseText(buf, markdown) {
     if (!wrapped && !markdown) { flush(); cur = t; continue; }
     if (cur && indented && /^\s{2,}/.test(line)) flush();
     else if (cur && !indented && /^[—–-]\s/.test(t)) flush();
-    cur = !cur ? t : /[а-яёa-zіїєґ]-$/i.test(cur) && /^[а-яёa-zіїєґ]/.test(t) ? cur.slice(0, -1) + t : cur + ' ' + t;
+    cur = cur ? joinLines(cur, t) : t;
   }
   flush();
   if (markdown) for (const b of blocks) b.h = b.h

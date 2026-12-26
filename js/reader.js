@@ -2,6 +2,7 @@ import { $, $$, el, icon, plain, clamp, debounce, toast, openSheet } from './uti
 import { tr, pages, lang } from './i18n.js';
 import { getContent, getFile, getState, setState, settings, saveSettings } from './db.js';
 import { applyTheme, isDark, FONTS, THEMES } from './theme.js';
+import { detectLang } from './lang.js';
 import * as quotes from './quotes.js';
 import * as speech from './speech.js';
 import * as pace from './pace.js';
@@ -18,6 +19,7 @@ let anim = null; // идущая анимация листания
 export async function openReader(meta, onClose) {
   const content = await getContent(meta.id);
   if (!content) throw new Error('Книга не найдена в памяти');
+  content.lang = meta.lang || detectLang(content.blocks); // книги, добавленные раньше, помечены только ru/en/uk
   const state = getState(meta.id);
   state.opened = Date.now();
   state.pos ||= { b: 0, o: 0, pg: 1 };
@@ -588,7 +590,8 @@ $('#rToc').onclick = () => { tab = 'toc'; openSheet($('#tocSheet')); fillToc(); 
 
 /* ═════════ Поиск ═════════ */
 
-const fold = s => s.toLowerCase().replace(/ё/g, 'е');
+// Поиск не различает ё/е и буквы со значками: «zolty» найдёт «żółty». Длина строки не меняется.
+const fold = s => s.toLowerCase().replace(/[ё\u00c0-\u024f]/g, c => ({ ё: 'е', ł: 'l', ø: 'o', æ: 'a', đ: 'd' }[c] || c.normalize('NFD')[0]));
 const find = () => {
   const list = $('#findList'), q = fold($('#findInput').value.trim());
   list.replaceChildren();

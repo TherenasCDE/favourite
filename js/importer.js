@@ -4,7 +4,7 @@ import { buildBook } from './structure.js';
 import { parseText } from './parse-text.js';
 
 // Увеличивать при улучшении разбора: книга, добавленная раньше, при повторном добавлении обновится на месте
-const PARSER = 2;
+const PARSER = 3;
 
 const sane = s => {
   s = (s || '').replace(/\s+/g, ' ').trim();

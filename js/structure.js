@@ -1,20 +1,19 @@
 // Общая обработка после разбора: главы, оглавление и деление книги на части для быстрой вёрстки.
 import { plain } from './util.js';
+import { detectLang } from './lang.js';
 
-const ORD = 'перв|втор|трет|четв|пят|шест|седьм|восьм|девят|десят|одиннадц|двенадц|тринадц|четырнадц|пятнадц|шестнадц|семнадц|восемнадц|девятнадц|двадц|тридц|сорок|перша|перший|друг|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third';
+const ORD = 'перв|втор|трет|четв|пят|шест|седьм|восьм|девят|десят|одиннадц|двенадц|тринадц|четырнадц|пятнадц|шестнадц|семнадц|восемнадц|девятнадц|двадц|тридц|сорок|перша|перший|друг|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third' +
+  '|erst|zwei|dritt|drei|vier|fünf|sechs|sieb|acht|neun|zehn|elf|zwölf|premi|deuxi|trois|quatr|cinq|sept|huit|neuv|dixi|onzi|douzi' +
+  '|pierwsz|drug|trzec|czwart|piąt|szóst|siódm|ósm|dziewiąt|dziesiąt|jedenast|dwunast|første|andre|tredje|fjerde|femte|sjette|sjuende|syvende|åttende|niende|tiende|ellevte|tolvte';
+const PART = 'глава|часть|книга|том|раздел|розділ|частина|chapter|part|book|kapitel|teil|buch|band|abschnitt|chapitre|partie|livre|tome|rozdział|część|księga|tom|kapittel|del|bok';
 export const CHAPTER = new RegExp(
-  `^(?:глава|часть|книга|том|раздел|розділ|глава|частина|chapter|part|book)\\s+(?:№\\s*)?(?:\\d{1,3}|[ivxlcхі]{1,7}|(?:${ORD})[a-zа-яіїє]*)(?=[\\s.:,—–-]|$)` +
-  `|^(?:пролог|эпилог|введение|предисловие|послесловие|заключение|вступление|вступ|епілог|передмова|післямова|prologue|epilogue|introduction|preface|foreword|afterword|conclusion)[.:]?$`, 'i');
+  `^(?:${PART})\\s+(?:№\\s*)?(?:\\d{1,3}|[ivxlcхі]{1,7}(?:er|re|e)?|(?:${ORD})\\p{L}*)(?=[\\s.:,—–-]|$)` +
+  `|^(?:\\d{1,3}\\.|(?:${ORD})\\p{L}*)\\s+(?:${PART})(?=\\s*$|\\s*[.:]\\s)` + // «Erstes Kapitel», «Pierwszy rozdział», «3. kapittel»
+  `|^(?:пролог|эпилог|введение|предисловие|послесловие|заключение|вступление|вступ|епілог|передмова|післямова|prologue|epilogue|introduction|preface|foreword|afterword|conclusion` +
+  `|prolog|epilog|vorwort|einleitung|einführung|nachwort|schluss|épilogue|avant-propos|préface|postface|wstęp|przedmowa|wprowadzenie|posłowie|zakończenie|forord|innledning|etterord)[.:]?$`, 'iu');
 
 const MAX = 80000; // символов в одной части: больше — iPhone заметно задумывается при вёрстке
 const norm = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-
-export function detectLang(blocks) {
-  const s = blocks.slice(0, 400).map(b => plain(b.h)).join(' ').slice(0, 40000).toLowerCase();
-  const cyr = (s.match(/[а-яёіїєґ]/g) || []).length, lat = (s.match(/[a-z]/g) || []).length;
-  if (lat > cyr) return 'en';
-  return (s.match(/[іїєґ]/g) || []).length > cyr * 0.02 ? 'uk' : 'ru';
-}
 
 export function buildBook({ blocks, images = [], notes = {}, outline = [] }) {
   const text = blocks.map(b => plain(b.h).trim());

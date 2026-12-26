@@ -4,6 +4,7 @@ import { listBooks, putMeta, removeBook, getState, setState, settings, saveSetti
 import { applyTheme } from './theme.js';
 import { openReader } from './reader.js';
 import { importFile } from './importer.js';
+import { BOOK_LANGS } from './lang.js';
 
 const CLOTH = ['#1F4A3D', '#5B2A35', '#24405E', '#6A4920', '#433C61', '#2B5560'];
 const SORTS = { recent: 'Сначала недавние', title: 'По названию', author: 'По автору', added: 'По дате добавления' };
@@ -115,6 +116,9 @@ function bookSheet(b) {
   const f = $('#bookForm'), del = $('#bookDelete');
   f.title.value = b.title;
   f.author.value = b.author || '';
+  f.elements.lang.replaceChildren(new Option(tr('Определять автоматически'), ''), ...Object.entries(BOOK_LANGS).map(([k, n]) => new Option(n, k)));
+  f.elements.lang.value = b.lang || '';
+  $('#bookLang').hidden = b.scanned;
   const mb = b.size / 1048576;
   $('#bookInfo').textContent = [b.format, mb >= 0.1 ? tr('{n} МБ', { n: mb.toLocaleString(lang(), { maximumFractionDigits: 1 }) }) : tr('{n} КБ', { n: Math.ceil(b.size / 1024) }),
     b.pages && pages(b.pages), b.scanned && tr('скан без текстового слоя')].filter(Boolean).join(' · ');
@@ -127,6 +131,7 @@ $('#bookForm').onsubmit = async e => {
   e.preventDefault();
   editing.title = e.target.title.value.trim() || editing.title;
   editing.author = e.target.author.value.trim();
+  editing.lang = e.target.elements.lang.value || null;
   await putMeta(editing);
   $('#bookSheet').close();
   render();

@@ -1,6 +1,7 @@
 // PDF → «живой» текст: строки собираются в абзацы, переносы склеиваются, колонтитулы убираются.
 import { esc } from './util.js';
 import { CHAPTER } from './structure.js';
+import { joinLines as glue } from './lang.js';
 
 let lib;
 export async function pdfjs() {
@@ -21,7 +22,7 @@ export async function openPdf(data) {
   }
 }
 
-const LOW = /^[a-zа-яёіїєґ]/;
+const LOW = /^\p{Ll}/u;
 // Верхние индексы до превращения в HTML помечены парой служебных символов
 const noSup = t => t.replace(/\uE000.*?\uE001/g, '').trimEnd();
 const toHtml = t => esc(t).replace(/\uE000/g, '<sup>').replace(/\uE001/g, '</sup>');
@@ -75,15 +76,6 @@ function dropRunningHeads(pages) {
     }));
     p.lines = p.lines.filter(l => !bad.has(l));
   });
-}
-
-function glue(a, b) {
-  if (a.endsWith('\u00ad')) return a.slice(0, -1) + b;
-  if (/[a-zа-яёіїєґ][-‐]$/i.test(a) && LOW.test(b)) {
-    const keep = /(^|[\s(«"])(кое|кой|из|по|во|в)[-‐]$/i.test(a) || /^(то|либо|нибудь|таки|ка|де)(?![a-zа-яё])/.test(b);
-    return (keep ? a : a.slice(0, -1)) + b;
-  }
-  return a + ' ' + b;
 }
 
 function toBlocks(pages) {
