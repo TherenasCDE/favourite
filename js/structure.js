@@ -32,6 +32,7 @@ export function buildBook({ blocks, images = [], notes = {}, outline = [] }) {
   for (const b of blocks) {
     if (isHead(b)) b.h = b.h.replace(/^(<b>)([\s\S]*)<\/b>$/, (m, _, t) => t.includes('</b>') ? m : t);
     delete b.bold;
+    if (isHead(b)) delete b.gap; // у заголовка уже есть свой отступ
   }
 
   let toc = [];
@@ -58,7 +59,9 @@ export function buildBook({ blocks, images = [], notes = {}, outline = [] }) {
     const levels = blocks.filter(isHead).map(b => +b.k[1]);
     const count = n => levels.filter(l => l === n).length;
     let top = Math.min(...levels);
-    if (count(top) === 1 && levels.length > 2) top = Math.min(...levels.filter(l => l !== top)); // единственный h1 — название книги
+    // Верхний уровень только в самом начале — это название книги, а главы уровнем ниже
+    const early = Math.ceil(blocks.length * 0.03) + 3;
+    while (levels.some(l => l > top) && (count(top) === 1 || blocks.every((b, i) => +b.k[1] !== top || i < early))) top = Math.min(...levels.filter(l => l > top));
     blocks.forEach((b, i) => {
       if (!isHead(b)) return;
       const lvl = Math.max(0, b.k[1] - top), last = toc.at(-1);

@@ -1,7 +1,11 @@
 import { $, $$, el, icon, plain, clamp, debounce, toast, openSheet } from './util.js';
-import { tr, pages } from './i18n.js';
+import { tr, pages, lang } from './i18n.js';
 import { getContent, getFile, getState, setState, settings, saveSettings } from './db.js';
 import { applyTheme, isDark, FONTS, THEMES } from './theme.js';
+import * as quotes from './quotes.js';
+import * as speech from './speech.js';
+import * as pace from './pace.js';
+import * as recap from './recap.js';
 
 const CPM = 1100; // знаков в минуту — средняя скорость чтения
 const reader = $('#reader'), stage = $('#stage'), strip = $('#strip'), pdfBox = $('#pdf');
@@ -30,10 +34,14 @@ export async function openReader(meta, onClose) {
   applyTheme(true);
   await showView();
   wake();
+  if (R) recap.visit(R, percent);
 }
 
 export function closeReader() {
   if (!R) return;
+  speech.stop();
+  pace.stop();
+  quotes.reset();
   finish();
   save.cancel();
   setState(R.meta.id, R.state);
@@ -57,7 +65,8 @@ async function wake() { try { lock = await navigator.wakeLock?.request('screen')
 const save = debounce(() => R && setState(R.meta.id, R.state), 250);
 document.addEventListener('visibilitychange', () => {
   if (!R) return;
-  if (document.hidden) setState(R.meta.id, R.state); else wake();
+  if (document.hidden) setState(R.meta.id, R.state);
+  else { wake(); if (recap.needed(R.state)) recap.visit(R, percent); }
 });
 addEventListener('pagehide', () => R && setState(R.meta.id, R.state));
 
@@ -68,7 +77,10 @@ async function showView() {
   pdfBox.hidden = !orig;
   const vb = $('#rView');
   vb.hidden = R.meta.format !== 'PDF' || R.meta.scanned;
-  vb.textContent = tr(orig ? 'Как книга' : 'Страницы PDF');
+  $('span', vb).textContent = tr(orig ? 'Как книга' : 'Страницы PDF');
+  $('#rSay').hidden = $('#rPace').hidden = orig;
+  if (orig) { speech.stop(); pace.stop(); }
+  pace.ruler();
   $('#rSearch').hidden = R.meta.scanned;
   if (orig) {
     strip.replaceChildren();
@@ -213,6 +225,7 @@ function load(s) {
   R.cur = makeFlow(s);
   stage.scrollTop = 0;
   place();
+  quotes.paint();
 }
 
 /** Соседние части стоят слева и справа от текущей, поэтому листание между главами такое же плавное. */
@@ -233,6 +246,7 @@ function neighbour(d) {
   if (!R[key]) {
     R[key] = makeFlow(s);
     R[key].el.style.left = (d < 0 ? -R[key].pages : R.cur.pages) * R.W + 'px';
+    quotes.paint();
   }
   return R[key];
 }
@@ -249,7 +263,10 @@ function relayout() {
   if (!R.W) return;
   load(secOf(R.state.pos.b));
   seek(R.state.pos);
+  pace.forget();
   moved(true);
+  speech.paint();
+  pace.relaid();
 }
 
 /** Прокрутить/перелистнуть уже загруженную часть к позиции. */
@@ -264,17 +281,19 @@ function seek(pos) {
 /* ═════════ Листание ═════════ */
 
 function turn(d, from = 0) {
-  if (!R?.cur) return;
-  if (!paged()) { stage.scrollBy({ top: d * stage.clientHeight * 0.88, behavior: 'smooth' }); return; }
+  if (!R?.cur) return false;
+  if (!paged()) { stage.scrollBy({ top: d * stage.clientHeight * 0.88, behavior: 'smooth' }); return true; }
   finish();
   const t = R.cur.page + d;
   if ((t < 0 && !neighbour(-1)) || (t >= R.cur.pages && !neighbour(1))) {
     if (t > 0) { R.state.pct = 1; save(); paint(); if (!from) toast(tr('Это последняя страница')); }
     slide(0);
-    return;
+    return false;
   }
   R.cur.page = t;
+  R.dir = d;
   slide(from);
+  return true;
 }
 
 function slide(from) {
@@ -308,6 +327,7 @@ function finish() {
 }
 
 let warm;
+let auto = false; // страницу перелистнул голос, а не читатель
 function moved(keepPos) {
   if (!R?.cur) return;
   if (!keepPos) {
@@ -319,16 +339,24 @@ function moved(keepPos) {
   const lastSec = R.cur.s === R.c.sections.length - 1;
   const atEnd = lastSec && (paged() ? R.cur.page === R.cur.pages - 1 : stage.scrollTop + stage.clientHeight > stage.scrollHeight - 30);
   R.state.pct = atEnd ? 1 : clamp((R.cum[b] + o) / R.total, 0, 1);
+  if (!keepPos) R.state.seen = Date.now();
   save();
   paint();
+  pace.moved(R.dir < 0);
+  R.dir = 0;
+  if (!keepPos && paged() && !auto) speech.reseat(R.state.pos);
+  auto = false;
   clearTimeout(warm);
   if (paged()) warm = setTimeout(() => { if (R?.cur && !anim && !drag) { neighbour(1); neighbour(-1); } }, 120);
 }
 stage.addEventListener('scroll', debounce(() => R?.cur && !paged() && moved(), 90), { passive: true });
+// Когда выделение тянут к краю, iOS сдвигает содержимое страницы — возвращаем на место
+stage.addEventListener('scroll', () => { if (paged() && (stage.scrollLeft || stage.scrollTop)) stage.scrollTo(0, 0); });
 
 /* ═════════ Касания ═════════ */
 
-let down = null, drag = false;
+let down = null, drag = false, fingers = 0;
+for (const t of ['touchstart', 'touchend', 'touchcancel']) stage.addEventListener(t, e => { fingers = e.touches.length; }, { passive: true });
 const selected = () => !getSelection().isCollapsed;
 
 stage.addEventListener('pointerdown', e => {
@@ -371,10 +399,13 @@ stage.addEventListener('pointerup', e => {
     return;
   }
   const x = (e.clientX - stage.getBoundingClientRect().left) / R.W;
-  if (paged() && x < 0.28) { reader.classList.remove('bars'); turn(-1); }
-  else if (paged() && x > 0.72) { reader.classList.remove('bars'); turn(1); }
-  else toggleBars();
+  if (paged() && (x < 0.28 || x > 0.72)) { reader.classList.remove('bars'); go(x < 0.5 ? -1 : 1); return; }
+  const q = !reader.classList.contains('bars') && quotes.hit(e.clientX, e.clientY);
+  if (q) quotes.edit(q); else toggleBars();
 });
+
+/** Шаг вперёд или назад: сначала линейка, потом страница. */
+const go = d => pace.step(d) || turn(d);
 
 function toggleBars() {
   reader.classList.toggle('bars');
@@ -382,9 +413,9 @@ function toggleBars() {
 }
 
 document.addEventListener('keydown', e => {
-  if (!R || document.querySelector('dialog[open]') || e.target.matches('input')) return;
-  if (['ArrowRight', 'PageDown', ' '].includes(e.key) && R.view === 'text') { e.preventDefault(); turn(1); }
-  else if (['ArrowLeft', 'PageUp'].includes(e.key) && R.view === 'text') { e.preventDefault(); turn(-1); }
+  if (!R || document.querySelector('dialog[open]') || e.target.matches('input,textarea,select')) return;
+  if (['ArrowRight', 'PageDown', ' '].includes(e.key) && R.view === 'text') { e.preventDefault(); go(1); }
+  else if (['ArrowLeft', 'PageUp'].includes(e.key) && R.view === 'text') { e.preventDefault(); go(-1); }
   else if (e.key === 'Escape') closeReader();
 });
 
@@ -419,26 +450,39 @@ function marksHere() {
 function paint() {
   const { pos, pct } = R.state, ch = chapterAt(pos), title = ch >= 0 ? R.c.toc[ch].t : '';
   $('#rHead').textContent = title || R.meta.title;
-  $('#fRight').textContent = percent(pct);
-  let left;
-  if (R.view === 'orig') left = tr('Страница {a} из {b}', { a: pos.pg, b: R.meta.pages });
-  else {
-    const at = R.cum[pos.b] + pos.o, sec = R.c.sections[R.cur.s];
-    if (paged() && ch >= 0) {
-      const n = R.cur.pages - R.cur.page - 1;
-      left = n ? tr('{d} до конца главы', { d: pages(n) }) : tr('Последняя страница главы');
-    } else if (ch >= 0) left = tr('{d} до конца главы', { d: duration(R.cum[sec.to] - at) });
-    else left = pct < 1 ? tr('{d} до конца книги', { d: duration(R.total - at) }) : tr('Конец книги');
-  }
-  $('#fLeft').textContent = left;
+  paintFoot();
   const s = $('#scrub');
   s.value = pct * 1000;
   s.style.setProperty('--v', pct * 100);
-  $('#scrubLabel').textContent = R.view === 'orig' ? left : tr('{p}, осталось {d}', { p: percent(pct), d: duration(R.total * (1 - pct)) });
+  $('#scrubLabel').textContent = R.view === 'orig' ? tr('Страница {a} из {b}', { a: pos.pg, b: R.meta.pages }) : tr('{p}, осталось {d}', { p: percent(pct), d: duration(R.total * (1 - pct)) });
   const on = marksHere().length > 0;
   reader.classList.toggle('marked', on);
   $('#rMark').setAttribute('aria-pressed', on);
 }
+
+/** Подпись внизу страницы по выбору читателя. */
+function footText(kind) {
+  const { pos, pct } = R.state;
+  if (kind === 'none') return '';
+  if (kind === 'clock') return new Date().toLocaleTimeString(lang(), { hour: '2-digit', minute: '2-digit' });
+  if (kind === 'percent') return percent(pct);
+  if (R.view === 'orig') return tr('Страница {a} из {b}', { a: pos.pg, b: R.meta.pages });
+  const at = R.cum[pos.b] + pos.o;
+  if (kind !== 'book' && chapterAt(pos) >= 0) {
+    if (kind === 'chapter' && paged()) {
+      const n = R.cur.pages - R.cur.page - 1;
+      return n > 0 ? tr('{d} до конца главы', { d: pages(n) }) : tr('Последняя страница главы');
+    }
+    return tr('{d} до конца главы', { d: duration(R.cum[R.c.sections[R.cur.s].to] - at) });
+  }
+  return pct < 1 ? tr('{d} до конца книги', { d: duration(R.total - at) }) : tr('Конец книги');
+}
+function paintFoot() {
+  if (!R || (R.view === 'text' && !R.cur)) return;
+  $('#fLeft').textContent = footText(settings.footL);
+  $('#fRight').textContent = footText(settings.footR);
+}
+setInterval(() => { if (R && !document.hidden && [settings.footL, settings.footR].includes('clock')) paintFoot(); }, 5000);
 
 /** Прыжок по книге с возможностью вернуться. */
 function jump(pos, back = true) {
@@ -456,7 +500,9 @@ function jump(pos, back = true) {
   if (s !== R.cur.s) load(s);
   seek(pos);
   R.state.pos = { b: pos.b, o: pos.o || 0 };
+  R.state.seen = Date.now();
   moved(true);
+  speech.reseat(R.state.pos);
 }
 
 $('#rReturn').onclick = () => { $('#rReturn').hidden = true; if (R.back) jump(R.back, false); };
@@ -518,6 +564,8 @@ function fillToc() {
       list.append(b);
     });
     requestAnimationFrame(() => $('[aria-current]', list)?.scrollIntoView({ block: 'center' }));
+  } else if (tab === 'quotes') {
+    quotes.fill(list, q => { $('#tocSheet').close(); reader.classList.remove('bars'); jump({ b: q.b, o: q.o, pg: q.pg }); });
   } else {
     const marks = [...R.state.marks].sort((a, b) => a.pct - b.pct);
     if (!marks.length) list.append(el('p', 'empty-note', tr('Закладок пока нет. Коснитесь середины страницы и нажмите значок закладки вверху.')));
@@ -571,14 +619,112 @@ function glow(b, o, len) {
     setTimeout(() => n.classList.remove('flash'), 1900);
     return;
   }
-  const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT), r = document.createRange();
-  let t, p = 0, open = false;
+  const h = new Highlight(rangeFor({ b, o, e: b, eo: o + len }));
+  h.priority = 3;
+  CSS.highlights.set('find', h);
+}
+
+/* ═════════ Общее для цитат, голоса и автолистания ═════════ */
+
+function point(node, o, end) {
+  const w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  let t, last = null;
   while ((t = w.nextNode())) {
-    if (!open && o < p + t.length) { r.setStart(t, o - p); open = true; }
-    if (open && o + len <= p + t.length) { r.setEnd(t, o + len - p); CSS.highlights.set('find', new Highlight(r)); return; }
-    p += t.length;
+    if (end ? o <= t.length : o < t.length) return [t, o];
+    o -= t.length;
+    last = t;
+  }
+  return last ? [last, last.length] : [node, 0];
+}
+
+/** Диапазон в загруженных главах по позициям { b, o } — { e, eo }. */
+function rangeFor({ b, o, e, eo }) {
+  const a = $(`[data-b="${b}"]`, strip), z = $(`[data-b="${e}"]`, strip);
+  if (!a || !z) return null;
+  const r = document.createRange();
+  r.setStart(...point(a, o));
+  r.setEnd(...point(z, eo, true));
+  return r;
+}
+
+/** Держать читаемое вслух место на экране. */
+function follow(pos) {
+  if (!R?.cur || R.view !== 'text' || drag || anim) return;
+  const s = secOf(pos.b);
+  if (s !== R.cur.s) {
+    if (paged() && s === R.cur.s + 1 && R.cur.page === R.cur.pages - 1) { auto = true; turn(1); return; }
+    load(s);
+    seek(pos);
+    R.state.pos = { ...pos };
+    moved(true);
+    return;
+  }
+  const n = $(`[data-b="${pos.b}"]`, R.cur.el), r = n && charRect(n, pos.o);
+  if (!r) return;
+  if (paged()) {
+    const p = pageOfRect(R.cur, r);
+    if (p === R.cur.page) return;
+    if (p === R.cur.page + 1) { auto = true; turn(1); return; }
+    seek(pos);
+    R.state.pos = { ...pos };
+    moved(true);
+  } else {
+    const v = stage.getBoundingClientRect();
+    if (!fingers && (r.top < v.top || r.bottom > v.bottom - 40)) stage.scrollTo({ top: stage.scrollTop + r.top - v.top - R.H * 0.2, behavior: 'smooth' });
   }
 }
+
+/** Строки текущей страницы: верх и низ каждой относительно области чтения. */
+function lines() {
+  const out = [], top = stage.getBoundingClientRect().top;
+  for (let i = R.state.pos.b; i < R.c.sections[R.cur.s].to; i++) {
+    const n = $(`[data-b="${i}"]`, R.cur.el);
+    let after = true;
+    for (const r of rects(n)) {
+      const p = pageOfRect(R.cur, r);
+      if (p <= R.cur.page) after = false;
+      if (p === R.cur.page) out.push({ t: r.top - top, b: r.bottom - top });
+    }
+    if (after) break;
+  }
+  out.sort((a, b) => a.t - b.t);
+  const rows = [];
+  for (const r of out) {
+    const l = rows.at(-1);
+    if (l && r.t < (l.t + l.b) / 2) l.b = Math.max(l.b, r.b); else rows.push(r);
+  }
+  return rows;
+}
+
+function pageChars() {
+  const f = R.cur, here = R.cum[R.state.pos.b] + R.state.pos.o;
+  if (f.page >= f.pages - 1) return R.cum[R.c.sections[f.s].to] - here;
+  const next = firstPos(f, r => pageOfRect(f, r) > f.page);
+  return R.cum[next.b] + next.o - here;
+}
+
+function dock(kind) {
+  reader.classList.toggle('docked', !!kind);
+  $('#sayBar').hidden = kind !== 'say';
+  $('#paceBar').hidden = kind !== 'pace';
+  if (R) pace.ruler();
+}
+
+const api = {
+  get R() { return R; },
+  paged, turn, rangeFor, follow, lines, pageChars, dock, percent, chapterAt,
+  pctAt: p => clamp((R.cum[p.b] + p.o) / R.total, 0, 1),
+  speaking: speech.active,
+  touching: () => fingers > 0,
+  pxPerChar: () => R.cur.el.offsetHeight / Math.max(1, R.c.sections[R.cur.s].chars),
+  nextSection: () => { if (R.cur.s >= R.c.sections.length - 1) return false; load(R.cur.s + 1); moved(); return true; },
+  say: pos => { pace.stop(); speech.start(pos, true); },
+};
+quotes.init(api);
+speech.init(api);
+pace.init(api);
+$('#rSay').onclick = () => { reader.classList.remove('bars'); pace.stop(); if (speech.active()) speech.stop(); else speech.start(R.state.pos); };
+$('#rPace').onclick = () => { reader.classList.remove('bars'); speech.stop(); if (pace.running()) pace.stop(); else pace.start(); };
 
 /* ═════════ Настройки вида ═════════ */
 
@@ -605,6 +751,7 @@ function syncSettings() {
   for (const [box, key] of [['#themes', 'theme'], ['#fonts', 'font']]) for (const b of $$(box + ' button')) b.setAttribute('aria-checked', b.dataset.v === settings[key]);
   for (const s of $$('#setSheet .seg')) for (const b of $$('button', s)) b.setAttribute('aria-checked', b.dataset.v === String(settings[s.dataset.key]));
   for (const c of $$('#setSheet .sw')) c.checked = settings[c.dataset.key];
+  for (const s of $$('#setSheet select')) s.value = settings[s.dataset.key];
   $('#sizeOut').textContent = settings.size;
   $('#dimRange').value = settings.dim;
   $('#dimRange').style.setProperty('--v', settings.dim / 0.7);
@@ -620,6 +767,8 @@ function change(patch) {
   syncSettings();
   if ('theme' in patch) applyTheme();
   if ('theme' in patch || 'invert' in patch) invert();
+  if ('footL' in patch || 'footR' in patch) paintFoot();
+  if ('ruler' in patch && R) { pace.forget(); pace.ruler(); pace.relaid(); }
   if (['font', 'size', 'leading', 'margin', 'justify', 'flow'].some(k => k in patch)) relayout();
 }
 for (const s of $$('#setSheet .seg')) s.onclick = e => {
@@ -627,6 +776,7 @@ for (const s of $$('#setSheet .seg')) s.onclick = e => {
   if (v) change({ [s.dataset.key]: isNaN(v) ? v : +v });
 };
 for (const c of $$('#setSheet .sw')) c.onchange = () => change({ [c.dataset.key]: c.checked });
+for (const s of $$('#setSheet select')) s.onchange = () => change({ [s.dataset.key]: s.value });
 $('#sizeDown').onclick = () => change({ size: Math.max(13, settings.size - 1) });
 $('#sizeUp').onclick = () => change({ size: Math.min(40, settings.size + 1) });
 $('#dimRange').oninput = e => change({ dim: +e.target.value });

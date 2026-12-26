@@ -49,13 +49,14 @@ export async function removeBook(id) {
 const readJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const writeJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* хранилище недоступно */ } };
 
-/** Состояние чтения: { pos:{b,o,pg}, pct, opened, marks:[], view } */
+/** Состояние чтения: { pos:{b,o,pg}, pct, opened, seen, from, marks:[], quotes:[], view } */
 export const getState = id => readJSON('state:' + id, { pct: 0, marks: [] });
 export const setState = (id, s) => writeJSON('state:' + id, s);
 
 const DEFAULTS = {
   theme: 'auto', font: 'newyork', size: 20, leading: 1.5, margin: 26,
   justify: true, flow: 'pages', animate: true, dim: 0, invert: true, sort: 'recent', last: null, lang: 'ru',
+  footL: 'chapter', footR: 'percent', recap: true, ruler: 0, wpm: 200, rate: 1, voices: {}, ink: 1,
 };
 export const settings = { ...DEFAULTS, ...readJSON('settings', {}) };
 export const saveSettings = patch => { Object.assign(settings, patch); writeJSON('settings', settings); };

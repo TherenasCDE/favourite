@@ -169,7 +169,7 @@ async function addFiles(files) {
         $('#busySub').textContent = many + tr('Готово {p}%', { p: Math.floor(p * 100) });
       });
       if (r.dup) dup = r.dup;
-      else { books.push(r.meta); added.push(r.meta); }
+      else { books = books.filter(b => b.id !== r.meta.id).concat(r.meta); added.push(r.meta); }
     } catch (e) {
       console.error(f.name, e);
       const full = e?.name === 'QuotaExceededError';

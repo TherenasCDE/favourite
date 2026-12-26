@@ -3,6 +3,9 @@ import { tr } from './i18n.js';
 import { buildBook } from './structure.js';
 import { parseText } from './parse-text.js';
 
+// Увеличивать при улучшении разбора: книга, добавленная раньше, при повторном добавлении обновится на месте
+const PARSER = 2;
+
 const sane = s => {
   s = (s || '').replace(/\s+/g, ' ').trim();
   return s.length > 1 && s.length < 200 && /\p{L}{2}/u.test(s) && !/[\uFFFD\u0000-\u001f]/.test(s)
@@ -15,6 +18,7 @@ function names(fileName, parsed) {
   const m = title.match(/^(\p{Lu}[\p{L}.'’]*(?:\s\p{Lu}[\p{L}.'’]*){1,2})\s+[-–—]\s+(.+)$/u); // «Имя Фамилия - Название»
   if (m) [, author, title] = m;
   else if (!/\p{L}{3}/u.test(title)) title = sane(parsed.title) || title; // имя файла вроде 12345.pdf
+  else if (author && title.startsWith(author)) title = title.slice(author.length).replace(/^[\s.,–—-]+/, '') || title; // «Автор. Название»
   return { title: title || tr('Без названия'), author };
 }
 
@@ -35,7 +39,7 @@ async function imageSizes(images) {
 /** Разбор одного файла и сохранение в библиотеку. onProgress(доля 0..1) */
 export async function importFile(file, existing, onProgress) {
   const dup = existing.find(b => b.fileName === file.name && b.size === file.size);
-  if (dup) return { dup };
+  if (dup?.parser === PARSER) return { dup };
   const buf = await file.arrayBuffer();
   const sig = new Uint8Array(buf, 0, Math.min(1024, buf.byteLength));
   const head = String.fromCharCode(...sig);
@@ -66,7 +70,8 @@ export async function importFile(file, existing, onProgress) {
   }
   const content = buildBook(parsed);
   const meta = {
-    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+    id: dup?.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+    parser: PARSER,
     ...names(file.name, parsed),
     format, fileName: file.name, size: file.size, added: Date.now(),
     cover: parsed.cover || null, pages: parsed.numPages || 0, ratios: parsed.ratios || null, scanned: !!parsed.scanned, chars: content.chars,

@@ -92,12 +92,14 @@ export function parseDoc(buf) {
   return { blocks };
 }
 
-const CHARSET = { 0: 1252, 204: 1251, 238: 1250, 161: 1253, 162: 1254, 186: 1257, 128: 932, 134: 936 };
-const SKIP = new Set(['fonttbl', 'colortbl', 'stylesheet', 'info', 'pict', 'object', 'header', 'headerl', 'headerr', 'headerf', 'footer', 'footerl', 'footerr', 'footerf', 'footnote', 'listtable', 'listoverridetable', 'generator', 'themedata', 'datastore', 'fldinst', 'xe', 'tc', 'nonshppict', 'latentstyles', 'rsidtbl']);
+// Набор 0 («обычный») не указываем: в русских файлах им часто помечают и кириллицу, тогда верна кодировка документа
+const CHARSET = { 204: 1251, 238: 1250, 161: 1253, 162: 1254, 186: 1257, 128: 932, 134: 936 };
+const SKIP = new Set(['fonttbl', 'colortbl', 'stylesheet', 'info', 'pict', 'object', 'header', 'headerl', 'headerr', 'headerf', 'footer', 'footerl', 'footerr', 'footerf', 'listtable', 'listoverridetable', 'generator', 'themedata', 'datastore', 'fldinst', 'xe', 'tc', 'nonshppict', 'latentstyles', 'rsidtbl']);
 const CHARS = { emdash: '—', endash: '–', lquote: '‘', rquote: '’', ldblquote: '“', rdblquote: '”', bullet: '•', tab: ' ', emspace: ' ', enspace: ' ', '~': '\u00a0', _: '\u2011', '-': '\u00ad' };
 
 export function parseRtf(buf) {
-  const s = new TextDecoder('windows-1252').decode(buf); // побайтно: \'hh ниже декодируем сами
+  // Побайтно: символы 0x80–0xFF получают коды F780–F7FF, младший байт исходный; кодировку применяем сами
+  const s = new TextDecoder('x-user-defined').decode(buf);
   const page = +(s.match(/\\ansicpg(\d+)/)?.[1] || 1252);
   const fonts = {};
   const ft = s.slice(s.indexOf('{\\fonttbl'), s.indexOf('{\\fonttbl') + 200000);
@@ -110,9 +112,16 @@ export function parseRtf(buf) {
     return decoders[name].decode(new Uint8Array(bytes));
   };
 
-  const blocks = [];
-  let html = '', bytes = [], fmtOpen = '', skipChars = 0;
-  let st = { skip: false, uc: 1, f: null, b: false, i: false, c: false };
+  const raw = t => decode([...t.replace(/\\'([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))].map(c => c.charCodeAt(0) & 0xff), page);
+  const info = k => raw(s.slice(0, 20000).match(new RegExp(`\\{\\\\${k} ([^{}]*)\\}`))?.[1] || '').trim();
+
+  const heads = {}; // номер стиля → уровень заголовка
+  const from = s.indexOf('{\\stylesheet');
+  if (from >= 0) for (const m of s.slice(from, from + 200000).matchAll(/\{\\s(\d+)[^{}]*?\sheading (\d);\}/gi)) heads[m[1]] ??= Math.min(3, +m[2]);
+
+  const blocks = [], notes = {};
+  let html = '', bytes = [], fmtOpen = '', skipChars = 0, outer = null;
+  let st = { skip: false, uc: 1, f: null, b: false, i: false, a: '', head: 0 };
   const stack = [];
   const flush = () => { if (bytes.length) { const t = decode(bytes, fonts[st.f] || page); bytes = []; put(t); } };
   const put = t => {
@@ -124,9 +133,25 @@ export function parseRtf(buf) {
   const para = () => {
     html += [...fmtOpen].reverse().map(x => `</${x}>`).join('');
     fmtOpen = '';
-    if (html.replace(/<[^>]*>/g, '').trim()) blocks.push({ k: 'p', h: html.trim(), ...(st.c && { a: 'c' }) });
+    if (outer) { html += '<br>'; return; }
+    if (html.replace(/<[^>]*>/g, '').trim()) blocks.push({ k: st.head ? 'h' + st.head : 'p', h: html.trim(), ...(st.a && { a: st.a }) });
     else if (blocks.length) blocks.at(-1).gap = 1;
     html = '';
+  };
+
+  // Сноска: в тексте остаётся звёздочка, содержимое собирается отдельно
+  const noteStart = () => {
+    const id = 'r' + (Object.keys(notes).length + 1);
+    notes[id] = '';
+    outer = { id, depth: stack.length, fmtOpen, html: html + `<a class="fn" data-n="${id}">*</a>` };
+    html = fmtOpen = '';
+    st.b = st.i = false;
+  };
+  const noteEnd = () => {
+    para();
+    notes[outer.id] = '<p>' + html.replace(/^(\s|<br>)+|(\s|<br>)+$/g, '') + '</p>';
+    ({ html, fmtOpen } = outer);
+    outer = null;
   };
 
   const re = /\\'([0-9a-fA-F]{2})|\\([a-zA-Z]+)(-?\d+)? ?|\\([^a-zA-Z])|([{}])|([^\\{}\r\n]+)|[\r\n]+/g;
@@ -134,10 +159,9 @@ export function parseRtf(buf) {
     const [, hex, word, num, sym, brace, txt] = m;
     if (hex) { if (skipChars) skipChars--; else if (!st.skip) bytes.push(parseInt(hex, 16)); continue; }
     if (txt) {
-      flush();
       const cut = Math.min(skipChars, txt.length);
       skipChars -= cut;
-      put(txt.slice(cut));
+      if (!st.skip) for (let i = cut; i < txt.length; i++) bytes.push(txt.charCodeAt(i) & 0xff);
       continue;
     }
     if (word === 'u' && num) { // суррогатные пары приходят двумя \u подряд — склеиваются сами
@@ -148,7 +172,11 @@ export function parseRtf(buf) {
     }
     flush();
     if (brace === '{') { stack.push(st); st = { ...st }; skipChars = 0; }
-    else if (brace === '}') { st = stack.pop() || st; skipChars = 0; }
+    else if (brace === '}') {
+      if (outer && stack.length === outer.depth) noteEnd();
+      st = stack.pop() || st;
+      skipChars = 0;
+    }
     else if (sym === '*') st.skip = true;
     else if (sym && '\\{}'.includes(sym)) put(sym);
     else if (sym && CHARS[sym]) put(CHARS[sym]);
@@ -160,8 +188,13 @@ export function parseRtf(buf) {
       else if (word === 'par' || word === 'sect' || word === 'page' || word === 'row') para();
       else if (word === 'cell') put(' ');
       else if (word === 'line') html += '<br>';
-      else if (word === 'pard') st.c = false;
-      else if (word === 'qc') st.c = true;
+      else if (word === 'footnote') { if (!outer) noteStart(); }
+      else if (word === 'pard') { st.a = ''; st.head = 0; }
+      else if (word === 'qc') st.a = 'c';
+      else if (word === 'qr') st.a = 'r';
+      else if (word === 'ql' || word === 'qj') st.a = '';
+      else if (word === 's') st.head = heads[num] || 0;
+      else if (word === 'outlinelevel') st.head = +num < 9 ? Math.min(3, +num + 1) : 0;
       else if (word === 'plain') st.b = st.i = false;
       else if (word === 'b') st.b = num !== '0';
       else if (word === 'i') st.i = num !== '0';
@@ -171,6 +204,7 @@ export function parseRtf(buf) {
     }
   }
   flush();
+  if (outer) noteEnd();
   para();
-  return { blocks };
+  return { blocks, notes, title: info('title'), author: info('author') };
 }
